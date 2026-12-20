@@ -1,0 +1,12 @@
+body{font-family:Arial,Helvetica,sans-serif;margin:0;background:#f4f7f6;color:#1f2d2b}
+header{background:#00796b;color:#fff;padding:1.2rem 2rem}
+header h1{margin:0}
+.estado{background:#e0f2f1;color:#004d40;display:inline-block;padding:.3rem .8rem;border-radius:6px}
+main{max-width:900px;margin:1.5rem auto;padding:0 1rem}
+section{background:#fff;border-radius:8px;padding:1rem 1.5rem;margin-bottom:1rem;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+table{border-collapse:collapse;width:100%}
+th,td{border:1px solid #cfd8dc;padding:.5rem;text-align:left}
+th{background:#b2dfdb}
+form{display:grid;gap:.5rem;max-width:380px}
+button{background:#00796b;color:#fff;border:0;padding:.6rem;border-radius:6px;cursor:pointer}
+footer{text-align:center;padding:1rem;color:#555}

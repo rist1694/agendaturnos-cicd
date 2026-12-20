@@ -1,0 +1,125 @@
+# ==========================================================================
+# Pipeline CI/CD de AgendaTurnos (portal web de horas médicas)
+# Flujo: build -> test -> deploy (simulado, solo en main)
+# ==========================================================================
+name: CI-CD AgendaTurnos
+
+# DISPARADORES: se ejecuta en cada push y en cada pull request hacia main
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+env:
+  IMAGE_NAME: agendaturnos
+  IMAGE_TAG: ci
+
+jobs:
+  # ------------------------------------------------------------------------
+  # JOB 1: BUILD - valida archivos y construye la imagen Docker
+  # ------------------------------------------------------------------------
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # Descarga el código del repositorio en el runner
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Si falta un archivo obligatorio, el step falla y NO continúan test ni deploy
+      - name: Validar archivos obligatorios
+        run: |
+          for f in src/index.html src/verificacion.html src/styles.css Dockerfile docker-compose.yml; do
+            test -f "$f" || { echo "Falta $f"; exit 1; }
+          done
+
+      # Construye la imagen; si el Dockerfile tiene errores, el job falla
+      - name: Construir imagen Docker
+        run: docker build -t $IMAGE_NAME:$IMAGE_TAG .
+
+      # Guarda la imagen como archivo para reutilizarla en el job test
+      - name: Exportar imagen
+        run: docker save $IMAGE_NAME:$IMAGE_TAG -o imagen.tar
+
+      - name: Subir imagen como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: imagen-agendaturnos
+          path: imagen.tar
+          retention-days: 1
+
+  # ------------------------------------------------------------------------
+  # JOB 2: TEST - dependencia: needs build (solo corre si build fue exitoso)
+  # ------------------------------------------------------------------------
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar imagen
+        uses: actions/download-artifact@v4
+        with:
+          name: imagen-agendaturnos
+
+      - name: Cargar imagen
+        run: docker load -i imagen.tar
+
+      - name: Levantar contenedor de prueba
+        run: |
+          docker run -d --name prueba -p 8080:80 $IMAGE_NAME:$IMAGE_TAG
+          sleep 3
+
+      # Comprueba que la página principal responde 200 y contiene el contenido esperado
+      - name: Probar página principal
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/)" = "200"
+          curl -s http://localhost:8080/ | grep -q "AgendaTurnos"
+          curl -s http://localhost:8080/ | grep -q "Especialidades"
+          curl -s http://localhost:8080/ | grep -q "Solicitud de hora"
+
+      # Comprueba la ruta de verificación del servicio
+      - name: Probar verificacion.html
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/verificacion.html)" = "200"
+          curl -s http://localhost:8080/verificacion.html | grep -q "SERVICIO OPERATIVO"
+
+      # Una ruta inexistente DEBE responder 404 (comportamiento esperado)
+      - name: Probar ruta inexistente (404 esperado)
+        run: test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/no-existe.html)" = "404"
+
+      # Se ejecuta siempre (if: always) para conservar evidencia y limpiar
+      - name: Logs y limpieza
+        if: always()
+        run: |
+          docker logs prueba
+          docker rm -f prueba
+
+  # ------------------------------------------------------------------------
+  # JOB 3: DEPLOY (simulado) - depende de test y solo corre en push a main
+  # ------------------------------------------------------------------------
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Levantar servicio con Docker Compose
+        run: docker compose up -d --build
+
+      - name: Esperar y comprobar estado
+        run: |
+          sleep 5
+          docker compose ps
+
+      - name: Consultar verificacion.html
+        run: |
+          curl -i http://localhost:8080/verificacion.html
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/verificacion.html)" = "200"
+
+      - name: Mostrar logs del contenedor
+        run: docker compose logs --no-color
+
+      # Cierre limpio del entorno simulado (se ejecuta aunque falle un step previo)
+      - name: Finalizar contenedores
+        if: always()
+        run: docker compose down

@@ -1,0 +1,13 @@
+services:
+  web:
+    build: .
+    image: agendaturnos:local
+    container_name: agendaturnos-web
+    ports:
+      - "8080:80"          # puerto local 8080 -> Nginx (80)
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost/verificacion.html"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
